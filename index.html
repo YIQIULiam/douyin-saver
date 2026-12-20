@@ -271,7 +271,7 @@ async function resolveApiBase(force = false) {
       const d = await r.json();
       const raw = d?.files?.["tunnel.json"]?.content;
       if (raw) {
-        const parsed = JSON.parse(raw);
+        const parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
         if (parsed.api) {
           apiBase = parsed.api.replace(/\/$/, "");
           apiFetchedAt = Date.now();
@@ -359,11 +359,15 @@ async function apiJson(path, body) {
   let lastErr = null;
   const attempts = IS_STATIC_HOST ? [false, true] : [false];
   for (const force of attempts) {
+    let timer = null;
     try {
       const base = await resolveApiBase(force);
-      const r = await fetch(withK(base, path), body === undefined ? {} : {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      const ctrl = new AbortController();
+      timer = setTimeout(() => ctrl.abort(), force ? 20000 : 11000);
+      const r = await fetch(withK(base, path), body === undefined ? { signal: ctrl.signal } : {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctrl.signal,
       });
+      clearTimeout(timer);
       const text = await r.text();
       let d = null;
       try { d = JSON.parse(text); } catch {
@@ -378,6 +382,7 @@ async function apiJson(path, body) {
       if (IS_STATIC_HOST) { pill.textContent = "电脑在线 · 可存相册"; pill.className = "pill ok"; }
       return d;
     } catch (e) {
+      clearTimeout(timer);
       lastErr = e;
       if (e.isAppError) throw e;
     }
